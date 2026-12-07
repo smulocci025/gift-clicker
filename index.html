@@ -1439,5 +1439,30 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
     // DOM snowfall replaces the expensive duplicate canvas animation.
     initVisibleSnowfall();
   </script>
-<script>try { const app=window.Telegram?.WebApp; app?.ready();app?.expand();}catch(e){}</script></body>
+<script>try { const app=window.Telegram?.WebApp; app?.ready();app?.expand();}catch(e){}</script>
+<script>
+// Registration smoke test: existing gameplay remains a local preview.
+(async function registerTelegramPlayer() {
+  const app = window.Telegram?.WebApp;
+  if (!app?.initData) return;
+  const status = document.createElement('div');
+  status.setAttribute('role', 'status');
+  status.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:50;text-align:center;font:12px sans-serif;background:#10243a;color:white;padding:4px;pointer-events:none';
+  document.body.appendChild(status);
+  status.textContent = 'Connecting to server…';
+  try {
+    const response = await fetch('https://agkotrwqchohbrtmuhnm.supabase.co/functions/v1/game-api', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({initData: app.initData})
+    });
+    const result = await response.json();
+    if (!response.ok || result.success !== true || !result.player) throw new Error('HTTP '+response.status);
+    status.textContent = 'Account connected — local preview';
+    setTimeout(() => status.remove(), 4500);
+  } catch (error) {
+    status.textContent = 'Server connection failed — ' + (error.message || 'network error');
+  }
+})();
+</script>
+</body>
 </html>
