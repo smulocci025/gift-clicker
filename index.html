@@ -683,6 +683,7 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
 <button class="action-btn" id="convert-btn" onclick="convertGiftsToCoins()" style="width: 100%; justify-content: center; padding: 12px; font-size: 15px;">
           Convert to Coins
         </button>
+<div id="exchange-status" role="status" style="margin-top:8px;text-align:center;font-size:13px"></div>
 </div>
 </div>
 <!-- PLAYER TRANSFERS TAB -->
@@ -866,7 +867,7 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
     };
 
     let rechargeInterval = null;
-    let serverReady=false, serverBusy=false;
+    let serverReady=false, serverBusy=false, exchangeRunning=false;
     let pendingTaps=0,inFlightTaps=0,lastInput=-Infinity,bounceTimer,lastBatch=0;
 
     function loadGame() {
@@ -1001,17 +1002,31 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       document.getElementById('prev-add-coins').innerText = coinsToAdd.toLocaleString(locale);
       document.getElementById('prev-final-coins').innerText = finalCoins.toLocaleString(locale);
 
-      document.getElementById('convert-btn').disabled = !valid || !serverReady || serverBusy || pendingTaps > 0 || inFlightTaps > 0;
+      document.getElementById('convert-btn').disabled = exchangeRunning;
     }
 
     async function convertGiftsToCoins() {
+      if (exchangeRunning) return;
       const input = document.getElementById('transfer-amount');
+      const status = document.getElementById('exchange-status');
       const gifts = Number(input.value);
-      if (!serverReady || serverBusy || pendingTaps || inFlightTaps || !Number.isSafeInteger(gifts) || gifts < 10 || gifts % 10 !== 0 || gifts > state.gifts) return;
-      if (await serverAction('exchange', undefined, undefined, gifts)) {
-        input.value = '';
-        updateTransferPreview();
-      }
+      if (!Number.isSafeInteger(gifts) || gifts < 10 || gifts % 10 !== 0) { status.textContent='Enter a multiple of 10 gifts.'; return; }
+      exchangeRunning=true; updateTransferPreview();
+      status.textContent='Connecting…';
+      try {
+        const deadline=Date.now()+20000;
+        while (serverBusy || pendingTaps || inFlightTaps) {
+          if (!serverReady && !serverBusy) { if (!await serverAction()) throw Error(serverStatus.textContent); }
+          if (Date.now()>deadline) throw Error('Sync pending. Please try again.');
+          await new Promise(resolve=>setTimeout(resolve,150));
+        }
+        if (!serverReady && !await serverAction()) throw Error(serverStatus.textContent);
+        if (gifts>state.gifts) throw Error('Not enough gifts.');
+        status.textContent='Converting…';
+        if (!await serverAction('exchange', undefined, undefined, gifts)) throw Error(serverStatus.textContent || 'Exchange failed');
+        input.value=''; status.textContent='Converted successfully.';
+      } catch(e) { status.textContent=e.message || 'Exchange failed'; }
+      finally { exchangeRunning=false; updateTransferPreview(); }
     }
 
     function buyTapUpgrade() { if(serverReady && !pendingTaps && state.gifts>=state.tapCost) serverAction("upgrade","tap"); }
@@ -1360,8 +1375,8 @@ setInterval(async()=>{
   const count=Math.min(10,pendingTaps); pendingTaps-=count; inFlightTaps=count;
   try { await serverAction('tap_batch',undefined,count); } finally { inFlightTaps=0; lastBatch=Date.now(); updateTransferPreview(); }
 },100);
-setInterval(()=>{if(!document.hidden && (!pendingTaps || !serverReady)) serverAction();},5000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden) serverAction();});
+setInterval(()=>{if(!document.hidden && !exchangeRunning && (!pendingTaps || !serverReady)) serverAction();},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && !exchangeRunning) serverAction();});
 </script>
 </body>
 </html>
