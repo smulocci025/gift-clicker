@@ -857,8 +857,8 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       tapPower: 1,
       tapLevel: 1,
       tapCost: 3000,
-      energy: 100,
-      maxEnergy: 100,
+      energy: 300,
+      maxEnergy: 300,
       energyLevel: 1,
       energyCost: 4000,
       tasks: { tg: false, tgChat: false, friend: false },
@@ -990,8 +990,9 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
     }
 
     function updateTransferPreview() {
-      const inputVal = parseInt(document.getElementById('transfer-amount').value, 10) || 0;
-      const validGifts = Math.min(Math.max(0, inputVal), state.gifts);
+      const inputVal = Number(document.getElementById('transfer-amount').value);
+      const valid = Number.isSafeInteger(inputVal) && inputVal >= 10 && inputVal % 10 === 0 && inputVal <= state.gifts;
+      const validGifts = valid ? inputVal : 0;
       const coinsToAdd = Math.floor(validGifts / 10);
       const finalCoins = state.coins + coinsToAdd;
 
@@ -1000,10 +1001,18 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       document.getElementById('prev-add-coins').innerText = coinsToAdd.toLocaleString(locale);
       document.getElementById('prev-final-coins').innerText = finalCoins.toLocaleString(locale);
 
-      document.getElementById('convert-btn').disabled = true;
+      document.getElementById('convert-btn').disabled = !valid || !serverReady || serverBusy || pendingTaps > 0 || inFlightTaps > 0;
     }
 
-    function convertGiftsToCoins() { alert("Server exchange coming soon."); }
+    async function convertGiftsToCoins() {
+      const input = document.getElementById('transfer-amount');
+      const gifts = Number(input.value);
+      if (!serverReady || serverBusy || pendingTaps || inFlightTaps || !Number.isSafeInteger(gifts) || gifts < 10 || gifts % 10 !== 0 || gifts > state.gifts) return;
+      if (await serverAction('exchange', undefined, undefined, gifts)) {
+        input.value = '';
+        updateTransferPreview();
+      }
+    }
 
     function buyTapUpgrade() { if(serverReady && !pendingTaps && state.gifts>=state.tapCost) serverAction("upgrade","tap"); }
 
@@ -1328,13 +1337,14 @@ function applyPlayer(p) {
   document.body.classList.toggle('vip',p.vip===true);
   document.getElementById('santa-btn').classList.toggle('disabled',state.energy<1);
 }
-async function serverAction(action='register',upgrade,count) {
+async function serverAction(action='register',upgrade,count,gifts) {
   if(serverBusy) return false;
   const initData=window.Telegram?.WebApp?.initData;
   if(!initData) { serverStatus.textContent='Open inside Telegram to connect'; return false; }
   serverBusy=true;
+  updateTransferPreview();
   try {
-    const response=await fetch('https://agkotrwqchohbrtmuhnm.supabase.co/functions/v1/game-api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData,action,upgrade,count}),signal:AbortSignal.timeout(12000)});
+    const response=await fetch('https://agkotrwqchohbrtmuhnm.supabase.co/functions/v1/game-api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData,action,upgrade,count,gifts}),signal:AbortSignal.timeout(12000)});
     const result=await response.json();
     if(response.status===429 && action==='tap_batch') { pendingTaps+=count; return false; }
     if(!response.ok || result.success!==true || !result.player) throw Error(response.status===401?'Reopen Telegram game':result.error||'HTTP '+response.status);
@@ -1348,7 +1358,7 @@ serverAction();
 setInterval(async()=>{
   if(serverBusy || !serverReady || !pendingTaps || Date.now()-lastBatch<1100) return;
   const count=Math.min(10,pendingTaps); pendingTaps-=count; inFlightTaps=count;
-  try { await serverAction('tap_batch',undefined,count); } finally { inFlightTaps=0; lastBatch=Date.now(); }
+  try { await serverAction('tap_batch',undefined,count); } finally { inFlightTaps=0; lastBatch=Date.now(); updateTransferPreview(); }
 },100);
 setInterval(()=>{if(!document.hidden && (!pendingTaps || !serverReady)) serverAction();},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) serverAction();});
