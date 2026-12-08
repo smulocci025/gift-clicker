@@ -652,7 +652,7 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
 <h2 id="title-premium" style="margin-bottom: 14px;">PREMIUM CLUB</h2>
 <div class="card-item" style="margin-top:12px;">
 <div class="card-info"><h3>VIP with Stars</h3><p>Pay with Telegram Stars</p></div>
-<button class="action-btn" onclick="showStarsInfo()">3,039 Stars</button>
+<button id="vip-purchase-btn" class="action-btn" onclick="showStarsInfo()" disabled>3,000 Stars</button>
 </div>
 <p class="note">Telegram Stars payments require server-side payment confirmation.</p>
 </div>
@@ -1013,6 +1013,10 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       const finalCoins = state.coins + coinsToAdd;
 
       const locale = 'en-US';
+      const vipBtn = document.getElementById("vip-purchase-btn");
+      const vipActive = document.body.classList.contains("vip");
+      vipBtn.textContent = vipActive ? "VIP ACTIVE" : "3,000 Stars";
+      vipBtn.disabled = vipActive || !serverReady;
       document.getElementById('prev-current-coins').innerText = state.coins.toLocaleString(locale);
       document.getElementById('prev-add-coins').innerText = coinsToAdd.toLocaleString(locale);
       document.getElementById('prev-final-coins').innerText = finalCoins.toLocaleString(locale);
@@ -1053,6 +1057,10 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
     function updateUI() {
       const t = i18n[state.lang];
       const locale = 'en-US';
+      const vipBtn = document.getElementById("vip-purchase-btn");
+      const vipActive = document.body.classList.contains("vip");
+      vipBtn.textContent = vipActive ? "VIP ACTIVE" : "3,000 Stars";
+      vipBtn.disabled = vipActive || !serverReady;
 
       document.getElementById('gifts-text').innerText = state.gifts.toLocaleString(locale);
       document.getElementById('coins-text').innerText = state.coins.toLocaleString(locale);
@@ -1162,7 +1170,10 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       } catch (e) { alert(e.message === 'Payments are not enabled' ? 'Payments are not active yet. No payment will be collected.' : 'Unable to open payment: ' + (e.message || 'Unknown error')); }
       finally { storeBusy = false; }
     }
-    function showStarsInfo() { return openStoreInvoice('vip'); }
+    function showStarsInfo() {
+      if (!serverReady || document.body.classList.contains('vip')) return;
+      return openStoreInvoice('vip');
+    }
     function showCoinPackInfo(coins, stars) {
       const product = ({100000:'coins_100000',500000:'coins_500000',1000000:'coins_1000000'})[coins];
       if (product) return openStoreInvoice(product);
