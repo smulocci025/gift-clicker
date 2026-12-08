@@ -752,13 +752,15 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
 <h2 style="margin-bottom:14px">🎁 Referral Program</h2>
 <div class="ref-panel">
 <h3>Invite friends — earn rewards!</h3>
-<p style="margin-top:8px">New players receive 100,000 🎁, and you receive 100,000 coins ($) when they join through your personal referral link!</p>
+<p style="margin-top:8px">Earn 5,000 coins for every new player who joins through your personal referral link.</p>
 <div style="margin-top:14px;font-size:12px;color:#c8e5ff">Your referral code</div>
 <div id="ref-code" style="font-size:20px;font-weight:900;margin-top:4px">...</div>
 <div class="ref-link" id="ref-link">Generating link…</div>
-<button class="stars-btn" onclick="copyReferralLink()">📋 Copy referral link</button>
-<div style="display:flex;justify-content:space-between;margin-top:18px"><span>Friends invited</span><b id="ref-count">0</b></div>
-<p class="note">Share bonus: +5,000 coins for the first link copy (once per device). This is a local demo: automatic rewards after a friend registers and protection against duplicate accounts require a shared server.</p>
+<button class="stars-btn" id="ref-invite" onclick="inviteFriends()" disabled>INVITE FRIENDS</button>
+<button class="stars-btn" id="ref-copy" onclick="copyReferralLink()" disabled>COPY LINK</button>
+<div style="display:flex;justify-content:space-between;margin-top:18px"><span>Friends invited</span><b id="ref-count">—</b></div>
+<div style="display:flex;justify-content:space-between;margin-top:10px"><span>Total earned</span><b id="ref-earned">—</b></div>
+<p class="note" id="ref-note" role="status">Rewards are granted only for new players.</p>
 </div>
 </div>
 </div>
@@ -1173,9 +1175,46 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       }
     }
 
-    function initReferral() { document.getElementById("ref-code").innerText="COMING SOON"; document.getElementById("ref-link").innerText="Referral system coming soon"; document.getElementById("ref-count").innerText="0"; }
-
-    function copyReferralLink() { alert("Server referrals coming soon."); }
+    let referralBusy = false, referralLink = '';
+    async function initReferral() {
+      if (referralBusy) return;
+      const el = id => document.getElementById(id);
+      const app = window.Telegram?.WebApp;
+      const id = Number(app?.initDataUnsafe?.user?.id);
+      if (!app?.initData || !Number.isSafeInteger(id) || id < 1) {
+        el('ref-note').textContent = 'Open inside Telegram to invite friends.'; return;
+      }
+      if (!serverReady) { el('ref-note').textContent = 'Connecting to server…'; return; }
+      referralBusy = true;
+      el('ref-note').textContent = 'Loading referral statistics…';
+      try {
+        const result = await peerApi('referral_status');
+        const count = Number(result.invited_count), earned = Number(result.earned_coins);
+        if (result.invited_count == null || result.earned_coins == null || !Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(earned) || earned !== count * 5000) throw Error('Invalid referral statistics');
+        const code = 'ref_' + id;
+        referralLink = 'https://t.me/santa_play_bot?startapp=' + code;
+        el('ref-code').textContent = code;
+        el('ref-link').textContent = referralLink;
+        el('ref-count').textContent = count.toLocaleString('en-US');
+        el('ref-earned').textContent = earned.toLocaleString('en-US') + ' coins';
+        el('ref-invite').disabled = el('ref-copy').disabled = false;
+        el('ref-note').textContent = 'Rewards are granted only for new players.';
+      } catch(e) { el('ref-note').textContent = 'Could not load referral statistics. Reopen REFERRAL to retry.'; }
+      finally { referralBusy = false; }
+    }
+    async function copyReferralLink() {
+      if (!referralLink) return;
+      const note = document.getElementById('ref-note');
+      try { await navigator.clipboard.writeText(referralLink); note.textContent = 'Link copied!'; }
+      catch(e) { window.prompt('Copy your referral link:', referralLink); }
+    }
+    function inviteFriends() {
+      if (!referralLink) return;
+      const url = 'https://t.me/share/url?url=' + encodeURIComponent(referralLink) + '&text=' + encodeURIComponent('Join me in Gift Clicker!');
+      const app = window.Telegram?.WebApp;
+      if (typeof app?.openTelegramLink === 'function') app.openTelegramLink(url);
+      else window.open(url, '_blank', 'noopener,noreferrer');
+    }
 
     let storeBusy = false;
     async function openStoreInvoice(product) {
@@ -1509,6 +1548,7 @@ async function serverAction(action='register',upgrade,count,gifts) {
     if(!response.ok || result.success!==true || !result.player) throw Error(response.status===401?'Reopen Telegram game':result.error||'HTTP '+response.status);
     applyPlayer(Array.isArray(result.player)?result.player[0]:result.player);
     serverReady=true; serverStatus.hidden=true;
+    if(action==='register' && document.getElementById('tab-referral').classList.contains('active')) initReferral();
     if(!taskLoaded && !taskBusy && document.getElementById('tab-task').classList.contains('active')) loadTaskStatus();
     return true;
   } catch(e) { serverReady=false; serverStatus.hidden=false; serverStatus.textContent=e.message||'Connection failed'; return false; }
