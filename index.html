@@ -712,16 +712,16 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
 <div class="card-item">
 <div class="card-info">
 <h3>Subscribe to the official channel</h3>
-<p>Reward: +15,000</p>
-<a class="task-link" href="https://t.me/official_unsuse" rel="noopener noreferrer" target="_blank">Open Telegram channel ↗</a>
+<p>Reward: +15,000 gifts</p>
+<a class="task-link" href="https://t.me/official_unsuse" rel="noopener noreferrer" target="_blank" onclick="return openTaskLink(event, this)">JOIN CHANNEL</a>
 </div>
 <button class="action-btn" id="task-tg-btn" onclick="completeTask('tg')">Verify &amp; claim 15,000</button>
 </div>
 <div class="card-item">
 <div class="card-info">
 <h3>Join Santa Chat</h3>
-<p>Reward: +15,000</p>
-<a class="task-link" href="https://t.me/santa_official_chat" rel="noopener noreferrer" target="_blank">Open Santa Chat ↗</a>
+<p>Reward: +15,000 gifts</p>
+<a class="task-link" href="https://t.me/santa_official_chat" rel="noopener noreferrer" target="_blank" onclick="return openTaskLink(event, this)">JOIN CHAT</a>
 </div>
 <button class="action-btn" id="task-chat-btn" onclick="completeTask('tgChat')">Verify &amp; claim 15,000</button>
 </div>
@@ -775,7 +775,7 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
     // Backend endpoint must verify Telegram initData and membership via Bot API.
-    const TASK_VERIFY_ENDPOINT = "/api/telegram/claim-task";
+
 
     // --- СЛОВНИК МОВ (UA / EN) ---
     const i18n = {
@@ -935,10 +935,6 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       document.getElementById('convert-btn').innerText = t.convertBtn;
 
       document.getElementById('title-task').innerText = t.taskTitle;
-      document.getElementById('task-tg-title').innerText = t.taskTgTitle;
-      document.getElementById('task-tg-desc').innerText = t.taskTgDesc;
-      document.getElementById('task-fr-title').innerText = t.taskFrTitle;
-      document.getElementById('task-fr-desc').innerText = t.taskFrDesc;
 
 
 
@@ -1052,7 +1048,40 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
 
     function buyEnergyUpgrade() { if(serverReady && !pendingTaps && state.gifts>=state.energyCost) serverAction("upgrade","energy"); }
 
-    async function completeTask() { alert("Server task verification coming soon."); }
+    let taskBusy=false, taskLoaded=false;
+    const taskIds={tg:'official_unsuse',tgChat:'santa_official_chat'};
+    function openTaskLink(event, link) {
+      if(window.Telegram?.WebApp?.openTelegramLink) {
+        event.preventDefault(); window.Telegram.WebApp.openTelegramLink(link.href); return false;
+      }
+      return true;
+    }
+    function applyTaskClaims(claims) {
+      if(!Array.isArray(claims)) throw Error('Invalid task status');
+      for(const [key,id] of Object.entries(taskIds)) state.tasks[key]=claims.some(c=>c.task_id===id);
+      taskLoaded=true;
+    }
+    async function loadTaskStatus() {
+      if(taskBusy || !serverReady) return;
+      taskBusy=true; updateUI();
+      const note=document.getElementById('task-verify-note');
+      try { applyTaskClaims((await peerApi('task_status')).claims); note.textContent='Join the channel or chat, then tap CHECK.'; }
+      catch(e) { note.textContent=e.message || 'Could not load tasks. Reopen TASK to retry.'; }
+      finally { taskBusy=false; updateUI(); }
+    }
+    async function completeTask(key) {
+      if(!Object.hasOwn(taskIds,key)||!serverReady||serverBusy||taskBusy||!taskLoaded||state.tasks[key]||pendingTaps||inFlightTaps) return;
+      taskBusy=true; serverBusy=true; updateUI();
+      const note=document.getElementById('task-verify-note');
+      note.textContent='Checking membership…';
+      try {
+        const result=await peerApi('task_claim',{task_id:taskIds[key]});
+        applyTaskClaims(result.claims);
+        applyPlayer(Array.isArray(result.player)?result.player[0]:result.player);
+        note.textContent=result.granted?'Reward received: +15,000 gifts.':'Reward already claimed.';
+      } catch(e) { note.textContent=e.message||'Verification failed. Please retry.'; }
+      finally { serverBusy=false; taskBusy=false; updateUI(); }
+    }
 
     function updateUI() {
       const t = i18n[state.lang];
@@ -1088,12 +1117,12 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       energyBtn.disabled = !serverReady || serverBusy || pendingTaps>0 || state.gifts < state.energyCost;
 
       const tgBtn = document.getElementById('task-tg-btn');
-      if (state.tasks.tg) { tgBtn.innerText = t.doneTask; tgBtn.disabled = true; }
-      else { tgBtn.innerText = 'Verify & claim 15,000'; tgBtn.disabled = true; }
+      if (taskLoaded && state.tasks.tg) { tgBtn.innerText = 'CLAIMED'; tgBtn.disabled = true; }
+      else { tgBtn.innerText = 'CHECK'; tgBtn.disabled = !serverReady || !taskLoaded || taskBusy || serverBusy || pendingTaps>0 || inFlightTaps>0; }
 
       const chatBtn = document.getElementById('task-chat-btn');
-      if (state.tasks.tgChat) { chatBtn.innerText = t.doneTask; chatBtn.disabled = true; }
-      else { chatBtn.innerText = 'Verify & claim 15,000'; chatBtn.disabled = true; }
+      if (taskLoaded && state.tasks.tgChat) { chatBtn.innerText = 'CLAIMED'; chatBtn.disabled = true; }
+      else { chatBtn.innerText = 'CHECK'; chatBtn.disabled = !serverReady || !taskLoaded || taskBusy || serverBusy || pendingTaps>0 || inFlightTaps>0; }
 
       updateTransferPreview();
       updateGalleryUpgrade();
@@ -1241,6 +1270,7 @@ body{background:radial-gradient(ellipse at 50% 72%,#126293,#071e38 48%,#030b18 9
       navEl.classList.add('active');
       document.querySelector('.content').scrollTop = 0;
 
+      if (tabName === 'task') loadTaskStatus();
       if (tabName === 'exchange') updateTransferPreview();
       if (tabName === 'transfers') loadPeerHistory();
       if (tabName === 'referral') initReferral();
@@ -1478,7 +1508,9 @@ async function serverAction(action='register',upgrade,count,gifts) {
     if(response.status===429 && action==='tap_batch') { pendingTaps+=count; return false; }
     if(!response.ok || result.success!==true || !result.player) throw Error(response.status===401?'Reopen Telegram game':result.error||'HTTP '+response.status);
     applyPlayer(Array.isArray(result.player)?result.player[0]:result.player);
-    serverReady=true; serverStatus.hidden=true; return true;
+    serverReady=true; serverStatus.hidden=true;
+    if(!taskLoaded && !taskBusy && document.getElementById('tab-task').classList.contains('active')) loadTaskStatus();
+    return true;
   } catch(e) { serverReady=false; serverStatus.hidden=false; serverStatus.textContent=e.message||'Connection failed'; return false; }
   finally { serverBusy=false; updateUI(); }
 }
